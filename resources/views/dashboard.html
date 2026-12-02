@@ -1,0 +1,298 @@
+{% extends "layouts.app" %}
+
+{% block title %}Dashboard · {{ app_name }}{% endblock %}
+
+{% block body %}
+{% set flash_success = session("success") %}
+{% set flash_error = session("error") %}
+{% set selected_book = old("cashbook_id", active_id) %}
+{% set old_kind = old("kind", "expense") %}
+
+<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/75">
+  <div class="safe-x mx-auto flex max-w-6xl items-center justify-between gap-3 py-3 sm:py-4">
+    <a href="/" class="flex min-w-0 items-center gap-2.5 sm:gap-3">
+      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">K</span>
+      <span class="truncate text-base font-bold text-slate-900 sm:text-lg">{{ app_name }}</span>
+    </a>
+    <div class="flex shrink-0 items-center gap-2 sm:gap-3">
+      <span class="hidden text-sm text-slate-600 md:inline">Halloo, <strong class="text-slate-900">{{ user.name }}</strong></span>
+      <a href="/api/summary" class="hidden rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 sm:inline">API JSON</a>
+      <form method="POST" action="/logout">
+        {{ csrf_field() }}
+        <button type="submit" class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">Logout</button>
+      </form>
+    </div>
+  </div>
+</header>
+
+<main class="safe-x safe-bottom mx-auto max-w-6xl space-y-5 pt-4 sm:space-y-6 sm:pt-6">
+  <p data-animate style="--i: 0" class="text-sm text-slate-600 md:hidden">
+    Halloo, <strong class="text-slate-900">{{ user.name }}</strong>
+  </p>
+
+  {% if flash_success %}
+    <div data-flash class="flex items-start justify-between gap-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ring-1 ring-emerald-200">
+      <span class="min-w-0 break-words">{{ flash_success }}</span>
+      <button type="button" data-flash-close aria-label="Tutup" class="-my-1.5 -mr-1.5 shrink-0 rounded px-2 py-1 text-lg leading-none text-emerald-700/70 hover:bg-emerald-100 hover:text-emerald-900">&times;</button>
+    </div>
+  {% endif %}
+  {% if flash_error %}
+    <div data-flash class="flex items-start justify-between gap-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200">
+      <span class="min-w-0 break-words">{{ flash_error }}</span>
+      <button type="button" data-flash-close aria-label="Tutup" class="-my-1.5 -mr-1.5 shrink-0 rounded px-2 py-1 text-lg leading-none text-rose-700/70 hover:bg-rose-100 hover:text-rose-900">&times;</button>
+    </div>
+  {% endif %}
+
+  {# ===== Pemilih buku kas aktif: tab yang bisa digeser di HP, membungkus di layar lebar ===== #}
+  <section data-animate style="--i: 0">
+    <nav data-tabs aria-label="Pilih buku kas"
+         class="no-scrollbar relative -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+      <a href="/" {% if active_id is none %}data-active aria-current="page"{% endif %}
+         class="shrink-0 snap-start whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium {% if active_id is none %}bg-emerald-600 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50{% endif %}">
+        Semua Buku Kas
+      </a>
+      {% for book in books %}
+        <a href="/?cashbook_id={{ book.id }}" {% if active_id == book.id %}data-active aria-current="page"{% endif %}
+           class="shrink-0 snap-start whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium {% if active_id == book.id %}bg-emerald-600 text-white shadow-sm{% else %}bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50{% endif %}">
+          {{ book.name }}
+        </a>
+      {% endfor %}
+    </nav>
+  </section>
+
+  {# ===== Kartu ringkasan: baris ringkas di HP, tiga kartu di layar lebar ===== #}
+  <section>
+    <h2 data-animate style="--i: 1" class="mb-2 text-sm font-medium text-slate-500 sm:mb-3">
+      Ringkasan: <span class="text-slate-900">{{ totals.label }}</span>
+    </h2>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+      <div data-animate style="--i: 1"
+           class="lift flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-sm ring-1 ring-slate-200 sm:block sm:p-5">
+        <p class="text-sm text-slate-500">Total Pemasukan</p>
+        <p class="text-right text-lg font-bold tabular-nums text-emerald-600 sm:mt-2 sm:text-left sm:text-2xl" data-countup="{{ totals.income }}">{{ totals.income_display }}</p>
+      </div>
+      <div data-animate style="--i: 2"
+           class="lift flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-sm ring-1 ring-slate-200 sm:block sm:p-5">
+        <p class="text-sm text-slate-500">Total Pengeluaran</p>
+        <p class="text-right text-lg font-bold tabular-nums text-rose-600 sm:mt-2 sm:text-left sm:text-2xl" data-countup="{{ totals.expense }}">{{ totals.expense_display }}</p>
+      </div>
+      <div data-animate style="--i: 3"
+           class="lift flex items-center justify-between gap-3 rounded-2xl px-4 py-4 shadow-sm ring-1 sm:block sm:p-5 {% if totals.balance < 0 %}bg-rose-600 ring-rose-600{% else %}bg-slate-900 ring-slate-900{% endif %}">
+        <p class="text-sm text-slate-300">Saldo Akhir</p>
+        <p class="text-right text-xl font-bold tabular-nums text-white sm:mt-2 sm:text-left sm:text-2xl" data-countup="{{ totals.balance }}">{{ totals.balance_display }}</p>
+      </div>
+    </div>
+  </section>
+
+  {#
+    Urutan di HP (flex kolom): Tambah Transaksi → Riwayat → Buku Kas Saya.
+    Di layar lebar (grid 3 kolom): kolom kiri berisi form + buku kas, kolom kanan riwayat.
+    Pembungkus kolom kiri memakai `contents` di HP agar kedua section-nya bisa diurutkan sendiri.
+  #}
+  <div class="flex flex-col gap-5 sm:gap-6 lg:grid lg:grid-cols-3 lg:items-start">
+    <div class="contents lg:col-span-1 lg:block lg:space-y-6">
+      <section data-animate style="--i: 4" class="order-1 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
+        <h2 class="mb-4 text-base font-semibold text-slate-900">Tambah Transaksi</h2>
+        {% if books %}
+          <form method="POST" action="/transactions" class="space-y-4">
+            {{ csrf_field() }}
+
+            <div>
+              <label for="cashbook_id" class="mb-1 block text-sm font-medium text-slate-700">Buku kas</label>
+              <select id="cashbook_id" name="cashbook_id" required
+                      class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+                {% for book in books %}
+                  <option value="{{ book.id }}" {% if (selected_book | string) == (book.id | string) %}selected{% endif %}>{{ book.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <label class="cursor-pointer">
+                <input type="radio" name="kind" value="income" class="peer sr-only" {% if old_kind == "income" %}checked{% endif %}>
+                <span class="block rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-medium text-slate-600 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-700 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300 sm:py-2">Pemasukan</span>
+              </label>
+              <label class="cursor-pointer">
+                <input type="radio" name="kind" value="expense" class="peer sr-only" {% if old_kind != "income" %}checked{% endif %}>
+                <span class="block rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-medium text-slate-600 peer-checked:border-rose-600 peer-checked:bg-rose-50 peer-checked:text-rose-700 peer-focus-visible:ring-2 peer-focus-visible:ring-rose-300 sm:py-2">Pengeluaran</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 min-[400px]:gap-3">
+              <div class="min-w-0">
+                <label for="date" class="mb-1 block text-sm font-medium text-slate-700">Tanggal</label>
+                <input id="date" name="date" type="date" required value="{{ old('date') }}"
+                       class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+              </div>
+              <div class="min-w-0">
+                <label for="amount" class="mb-1 block text-sm font-medium text-slate-700">Nominal (Rp)</label>
+                <input id="amount" name="amount" type="number" min="1" step="1" required inputmode="numeric"
+                       value="{{ old('amount') }}" placeholder="150000"
+                       class="block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+              </div>
+            </div>
+
+            <div>
+              <label for="category" class="mb-1 block text-sm font-medium text-slate-700">Kategori</label>
+              <input id="category" name="category" type="text" required maxlength="100" list="category-options"
+                     value="{{ old('category') }}" placeholder="mis. Makan, Gaji, Transport"
+                     class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+              <datalist id="category-options">
+                <option value="Gaji"><option value="Penjualan"><option value="Makan & Minum">
+                <option value="Transport"><option value="Belanja"><option value="Tagihan"><option value="Lainnya">
+              </datalist>
+            </div>
+
+            <div>
+              <label for="note" class="mb-1 block text-sm font-medium text-slate-700">Keterangan <span class="font-normal text-slate-400">(opsional)</span></label>
+              <textarea id="note" name="note" rows="2" maxlength="500"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">{{ old('note') }}</textarea>
+            </div>
+
+            <button type="submit" class="w-full rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 sm:py-2.5">
+              Simpan Transaksi
+            </button>
+          </form>
+        {% else %}
+          <p class="text-sm text-slate-500">Belum ada buku kas. Tambahkan buku kas terlebih dahulu.</p>
+        {% endif %}
+      </section>
+
+      <section data-animate style="--i: 5" class="order-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
+        <h2 class="mb-3 text-base font-semibold text-slate-900 sm:mb-4">Buku Kas Saya</h2>
+        <ul class="divide-y divide-slate-100">
+          {% for book in books %}
+            <li data-removable data-animate-row style="--i: {{ loop.index0 if loop.index0 < 15 else 15 }}"
+                class="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 hover:bg-slate-50">
+              <a href="/?cashbook_id={{ book.id }}" class="min-w-0 flex-1">
+                <p class="truncate text-sm font-semibold text-slate-900">{{ book.name }}</p>
+                {% if book.description %}<p class="truncate text-xs text-slate-500">{{ book.description }}</p>{% endif %}
+                <p class="mt-1 text-sm font-medium tabular-nums {% if book.balance < 0 %}text-rose-600{% else %}text-slate-700{% endif %}">{{ book.balance_display }}</p>
+                <p class="text-xs text-slate-400">{{ book.transaction_count }} transaksi</p>
+              </a>
+              <form method="POST" action="/cashbooks/{{ book.id }}/delete" class="shrink-0"
+                    data-confirm="Hapus buku kas &quot;{{ book.name }}&quot; beserta {{ book.transaction_count }} transaksinya?">
+                {{ csrf_field() }}
+                <button type="submit" class="rounded-md px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
+              </form>
+            </li>
+          {% else %}
+            <li class="py-3 text-sm text-slate-500">Belum ada buku kas.</li>
+          {% endfor %}
+        </ul>
+
+        <form method="POST" action="/cashbooks" class="mt-4 space-y-3 border-t border-slate-100 pt-4">
+          {{ csrf_field() }}
+          <input name="name" type="text" required maxlength="100" placeholder="Nama buku kas, mis. Bank BCA"
+                 class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+          <input name="description" type="text" maxlength="255" placeholder="Deskripsi (opsional)"
+                 class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+          <button type="submit" class="w-full rounded-lg border border-emerald-600 px-4 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 sm:py-2">
+            + Tambah Buku Kas
+          </button>
+        </form>
+      </section>
+    </div>
+
+    {# ===== Riwayat transaksi: kartu di HP, tabel di layar lebar ===== #}
+    <section data-animate style="--i: 4" class="order-2 min-w-0 rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 lg:order-none lg:col-span-2">
+      <div class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+        <h2 class="text-base font-semibold text-slate-900">Riwayat Transaksi</h2>
+        <span class="shrink-0 text-xs text-slate-400">{{ transactions | length }} transaksi</span>
+      </div>
+
+      {% if transactions %}
+        {# HP: daftar kartu, tanpa geser horizontal #}
+        <ul class="divide-y divide-slate-100 sm:hidden">
+          {% for tx in transactions %}
+            <li data-removable data-animate-row style="--i: {{ loop.index0 if loop.index0 < 15 else 15 }}"
+                class="flex items-start gap-3 px-4 py-3">
+              <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-bold {% if tx.is_income %}bg-emerald-50 text-emerald-600{% else %}bg-rose-50 text-rose-600{% endif %}" aria-hidden="true">
+                {% if tx.is_income %}↓{% else %}↑{% endif %}
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-start justify-between gap-2">
+                  <p class="min-w-0 truncate text-sm font-semibold text-slate-900">{{ tx.category }}</p>
+                  <p class="shrink-0 text-sm font-semibold tabular-nums {% if tx.is_income %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                    {% if tx.is_income %}+{% else %}−{% endif %}{{ tx.amount_display }}
+                  </p>
+                </div>
+                {% if tx.note %}<p class="mt-0.5 break-words text-xs text-slate-500">{{ tx.note }}</p>{% endif %}
+                <div class="mt-1.5 flex items-center justify-between gap-2">
+                  <p class="flex min-w-0 items-center gap-2 text-xs text-slate-500">
+                    <span class="shrink-0">{{ tx.date_display }}</span>
+                    <span class="truncate rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{{ tx.cashbook_name }}</span>
+                  </p>
+                  <form method="POST" action="/transactions/{{ tx.id }}/delete" class="-my-1 shrink-0" data-confirm="Hapus transaksi ini?">
+                    {{ csrf_field() }}
+                    <button type="submit" class="rounded-md px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
+                  </form>
+                </div>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+
+        {# Tablet & desktop: tabel #}
+        <div class="hidden overflow-x-auto sm:block">
+          <table class="min-w-full text-sm">
+            <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th class="px-5 py-3 font-medium">Tanggal</th>
+                <th class="px-5 py-3 font-medium">Buku Kas</th>
+                <th class="px-5 py-3 font-medium">Kategori</th>
+                <th class="px-5 py-3 text-right font-medium">Nominal</th>
+                <th class="px-5 py-3"><span class="sr-only">Aksi</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              {% for tx in transactions %}
+                <tr data-removable data-animate-row style="--i: {{ loop.index0 if loop.index0 < 15 else 15 }}" class="hover:bg-slate-50">
+                  <td class="whitespace-nowrap px-5 py-3 text-slate-600">{{ tx.date_display }}</td>
+                  <td class="whitespace-nowrap px-5 py-3">
+                    <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">{{ tx.cashbook_name }}</span>
+                  </td>
+                  <td class="px-5 py-3">
+                    <p class="font-medium text-slate-900">{{ tx.category }}</p>
+                    {% if tx.note %}<p class="text-xs text-slate-500">{{ tx.note }}</p>{% endif %}
+                  </td>
+                  <td class="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums {% if tx.is_income %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                    {% if tx.is_income %}+{% else %}−{% endif %} {{ tx.amount_display }}
+                  </td>
+                  <td class="whitespace-nowrap px-5 py-3 text-right">
+                    <form method="POST" action="/transactions/{{ tx.id }}/delete" data-confirm="Hapus transaksi ini?">
+                      {{ csrf_field() }}
+                      <button type="submit" class="rounded-md px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="px-5 py-12 text-center text-sm text-slate-500">Belum ada transaksi di buku kas ini.</div>
+      {% endif %}
+    </section>
+  </div>
+</main>
+
+<script>
+  (function () {
+    // Isi tanggal hari ini bila form belum punya nilai lama.
+    var date = document.getElementById('date');
+    if (date && !date.value) {
+      var now = new Date();
+      now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+      date.value = now.toISOString().slice(0, 10);
+    }
+
+    // Di HP, geser baris tab agar buku kas aktif terlihat (tanpa menggulir halaman ke atas/bawah).
+    var tabs = document.querySelector('[data-tabs]');
+    var active = tabs && tabs.querySelector('[data-active]');
+    if (tabs && active && tabs.scrollWidth > tabs.clientWidth) {
+      tabs.scrollLeft = active.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
+    }
+  })();
+</script>
+{% endblock %}

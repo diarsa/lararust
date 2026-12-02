@@ -1,0 +1,13 @@
+[package]
+name = "kas-multibuku"
+version = "0.1.0"
+edition = "2024"
+# laravel-rust 0.1.1 sendiri membutuhkan Rust 1.99 atau lebih baru.
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+# Fitur default (`inertia`, `minijinja`) tetap aktif; `minijinja` dipakai untuk view HTML.
+# `database-mysql` wajib: fitur `database` saja akan gagal kompilasi.
+laravel-rust = { version = "=0.1.1", features = ["database-mysql"] }
+serde = { version = "1", features = ["derive"] }
