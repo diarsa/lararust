@@ -32,7 +32,7 @@ pub async fn summary(
     Query(filter): Query<CashbookFilter>,
 ) -> laravel::Result<Json<SummaryResponse>> {
     let cashbooks = summary::cashbooks_for(user.id).await?;
-    let active_cashbook_id = summary::active_cashbook(&filter, &cashbooks);
+    let active_cashbook_id = summary::active_cashbook(filter.cashbook_id, &cashbooks);
     let totals = summary::totals(&cashbooks, active_cashbook_id);
     let recent_transactions =
         summary::recent_transactions(&user, active_cashbook_id, &cashbooks, RECENT_LIMIT).await?;

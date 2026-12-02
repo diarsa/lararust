@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 
 use laravel::db;
+use laravel::pagination::Paginator;
 use serde::Serialize;
 
-use crate::models::{INCOME, Transaction, User};
-use crate::support::{rupiah, tanggal};
+use crate::models::{EXPENSE, INCOME, Transaction, User};
+use crate::support::{filled, is_valid_date, rupiah, tanggal};
 
 /// Satu baris hasil query agregat per buku kas.
 #[derive(db::FromRow)]
@@ -127,6 +128,31 @@ pub fn totals(books: &[CashbookSummary], active: Option<i64>) -> Totals {
     }
 }
 
+/// Peta id buku kas ke namanya, untuk kolom "Buku Kas" di riwayat.
+fn cashbook_names(books: &[CashbookSummary]) -> HashMap<i64, &str> {
+    books.iter().map(|book| (book.id, book.name.as_str())).collect()
+}
+
+/// Mengubah model `Transaction` menjadi baris siap tampil.
+fn to_view(transaction: Transaction, names: &HashMap<i64, &str>) -> TransactionView {
+    let is_income = transaction.kind == INCOME;
+    TransactionView {
+        id: transaction.id,
+        cashbook_id: transaction.cashbook_id,
+        cashbook_name: names
+            .get(&transaction.cashbook_id)
+            .map_or_else(|| "-".to_owned(), |name| (*name).to_owned()),
+        date_display: tanggal(&transaction.date),
+        date: transaction.date,
+        kind: transaction.kind,
+        is_income,
+        category: transaction.category,
+        note: transaction.note,
+        amount: transaction.amount,
+        amount_display: rupiah(transaction.amount),
+    }
+}
+
 /// Transaksi terbaru milik user, opsional hanya dari satu buku kas.
 pub async fn recent_transactions(
     user: &User,
@@ -134,7 +160,7 @@ pub async fn recent_transactions(
     books: &[CashbookSummary],
     limit: u64,
 ) -> laravel::Result<Vec<TransactionView>> {
-    let names: HashMap<i64, &str> = books.iter().map(|book| (book.id, book.name.as_str())).collect();
+    let names = cashbook_names(books);
 
     let transactions = user
         .transactions()
@@ -145,27 +171,104 @@ pub async fn recent_transactions(
         .get()
         .await?;
 
-    Ok(transactions
-        .into_iter()
-        .map(|transaction| {
-            let is_income = transaction.kind == INCOME;
-            TransactionView {
-                id: transaction.id,
-                cashbook_id: transaction.cashbook_id,
-                cashbook_name: names
-                    .get(&transaction.cashbook_id)
-                    .map_or_else(|| "-".to_owned(), |name| (*name).to_owned()),
-                date_display: tanggal(&transaction.date),
-                date: transaction.date,
-                kind: transaction.kind,
-                is_income,
-                category: transaction.category,
-                note: transaction.note,
-                amount: transaction.amount,
-                amount_display: rupiah(transaction.amount),
-            }
-        })
-        .collect())
+    Ok(transactions.into_iter().map(|transaction| to_view(transaction, &names)).collect())
+}
+
+/// Query string pencarian riwayat di dashboard:
+/// `?cashbook_id=..&q=..&kind=income|expense&from=YYYY-MM-DD&to=YYYY-MM-DD&page=..`.
+/// Nilai yang tidak valid diabaikan, sama seperti `cashbook_id`.
+#[laravel::query]
+pub struct TransactionFilter {
+    pub cashbook_id: Option<i64>,
+    pub q: Option<String>,
+    pub kind: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// Kriteria pencarian yang sudah dibersihkan, juga dipakai untuk mengisi ulang form pencarian.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Search {
+    /// Teks yang dicari di kategori dan keterangan, atau nominal persis bila berupa angka.
+    pub q: Option<String>,
+    pub kind: Option<&'static str>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Apakah ada kriteria yang aktif (selain buku kas).
+    pub is_active: bool,
+}
+
+const MAX_SEARCH_LENGTH: usize = 100;
+
+impl Search {
+    pub fn from_filter(filter: &TransactionFilter) -> Self {
+        let q = filled(filter.q.clone()).map(|text| text.chars().take(MAX_SEARCH_LENGTH).collect::<String>());
+        let kind = match filter.kind.as_deref() {
+            Some(INCOME) => Some(INCOME),
+            Some(EXPENSE) => Some(EXPENSE),
+            _ => None,
+        };
+        let date = |value: &Option<String>| filled(value.clone()).filter(|date| is_valid_date(date));
+        let (mut from, mut to) = (date(&filter.from), date(&filter.to));
+        // Rentang terbalik ditukar agar tetap menghasilkan sesuatu yang masuk akal.
+        if let (Some(start), Some(end)) = (&from, &to)
+            && start > end
+        {
+            std::mem::swap(&mut from, &mut to);
+        }
+        let is_active = q.is_some() || kind.is_some() || from.is_some() || to.is_some();
+
+        Self { q, kind, from, to, is_active }
+    }
+
+    /// Nominal yang dicari bila `q` berupa angka, misalnya `150000`, `150.000`, atau `Rp 150.000`.
+    fn amount(&self) -> Option<i64> {
+        let text = self.q.as_deref()?;
+        let text = text.strip_prefix("Rp").or_else(|| text.strip_prefix("rp")).unwrap_or(text);
+        let digits: String = text.chars().filter(|c| !matches!(c, '.' | ',' | ' ')).collect();
+        (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| digits.parse().ok())
+            .flatten()
+    }
+}
+
+/// Riwayat transaksi user dengan filter pencarian, dipecah per halaman (`?page=..`).
+/// Link halaman membawa query string yang sedang aktif, jadi filter tetap terpasang.
+pub async fn search_transactions(
+    user: &User,
+    active: Option<i64>,
+    search: &Search,
+    books: &[CashbookSummary],
+    per_page: u64,
+) -> laravel::Result<Paginator<TransactionView>> {
+    let names = cashbook_names(books);
+
+    let text = search.q.as_deref().map(|q| {
+        let matches = Transaction::category.contains(q) | Transaction::note.contains(q);
+        match search.amount() {
+            Some(amount) => matches | Transaction::amount.eq(amount),
+            None => matches,
+        }
+    });
+
+    let page = user
+        .transactions()
+        .filter(active.map(|id| Transaction::cashbook_id.eq(id)))
+        .filter(search.kind.map(|kind| Transaction::kind.eq(kind)))
+        .filter(search.from.as_deref().map(|from| Transaction::date.ge(from)))
+        .filter(search.to.as_deref().map(|to| Transaction::date.le(to)))
+        .filter(text)
+        .latest(Transaction::date)
+        .latest(Transaction::id)
+        .paginate(per_page)
+        .await?;
+
+    // Link relatif (`/?..&page=2`) agar tetap benar di balik reverse proxy.
+    Ok(page
+        .on_each_side(1)
+        .with_path("/")
+        .with_query_string()
+        .map(|transaction| to_view(transaction, &names)))
 }
 
 /// Query string `?cashbook_id=...` untuk dashboard dan API. Nilai yang tidak valid
@@ -176,8 +279,6 @@ pub struct CashbookFilter {
 }
 
 /// Buku kas aktif: hanya diterima bila memang milik user.
-pub fn active_cashbook(filter: &CashbookFilter, books: &[CashbookSummary]) -> Option<i64> {
-    filter
-        .cashbook_id
-        .filter(|id| books.iter().any(|book| book.id == *id))
+pub fn active_cashbook(cashbook_id: Option<i64>, books: &[CashbookSummary]) -> Option<i64> {
+    cashbook_id.filter(|id| books.iter().any(|book| book.id == *id))
 }

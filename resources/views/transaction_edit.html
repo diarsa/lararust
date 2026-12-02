@@ -1,0 +1,99 @@
+{% extends "layouts.app" %}
+
+{% block title %}Edit Transaksi · {{ app_name }}{% endblock %}
+
+{% block body %}
+{% set flash_error = session("error") %}
+{% set selected_book = old("cashbook_id", transaction.cashbook_id) %}
+{% set old_kind = old("kind", transaction.kind) %}
+
+{% include "partials.header" %}
+
+<main class="safe-x safe-bottom mx-auto max-w-xl space-y-5 pt-4 sm:space-y-6 sm:pt-6">
+  <a data-animate style="--i: 0" href="{{ back }}"
+     class="inline-flex items-center gap-1 text-sm font-medium text-slate-600 hover:text-slate-900">
+    ‹ Kembali ke riwayat
+  </a>
+
+  {% if flash_error %}
+    <div data-flash class="flex items-start justify-between gap-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200">
+      <span class="min-w-0 break-words">{{ flash_error }}</span>
+      <button type="button" data-flash-close aria-label="Tutup" class="-my-1.5 -mr-1.5 shrink-0 rounded px-2 py-1 text-lg leading-none text-rose-700/70 hover:bg-rose-100 hover:text-rose-900">&times;</button>
+    </div>
+  {% endif %}
+
+  <section data-animate style="--i: 1" class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
+    <div class="mb-5">
+      <h1 class="text-lg font-semibold text-slate-900">Edit Transaksi</h1>
+      <p class="mt-0.5 text-sm text-slate-500">
+        Semula: {{ transaction.category }} ·
+        <span class="{% if transaction.kind == 'income' %}text-emerald-600{% else %}text-rose-600{% endif %}">{{ amount_display }}</span>
+      </p>
+    </div>
+
+    <form method="POST" action="/transactions/{{ transaction.id }}/update" class="space-y-4">
+      {{ csrf_field() }}
+      <input type="hidden" name="back" value="{{ back }}">
+
+      <div>
+        <label for="cashbook_id" class="mb-1 block text-sm font-medium text-slate-700">Buku kas</label>
+        <select id="cashbook_id" name="cashbook_id" required
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+          {% for book in books %}
+            <option value="{{ book.id }}" {% if (selected_book | string) == (book.id | string) %}selected{% endif %}>{{ book.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <label class="cursor-pointer">
+          <input type="radio" name="kind" value="income" class="peer sr-only" {% if old_kind == "income" %}checked{% endif %}>
+          <span class="block rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-medium text-slate-600 peer-checked:border-emerald-600 peer-checked:bg-emerald-50 peer-checked:text-emerald-700 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300 sm:py-2">Pemasukan</span>
+        </label>
+        <label class="cursor-pointer">
+          <input type="radio" name="kind" value="expense" class="peer sr-only" {% if old_kind != "income" %}checked{% endif %}>
+          <span class="block rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-medium text-slate-600 peer-checked:border-rose-600 peer-checked:bg-rose-50 peer-checked:text-rose-700 peer-focus-visible:ring-2 peer-focus-visible:ring-rose-300 sm:py-2">Pengeluaran</span>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 min-[400px]:gap-3">
+        <div class="min-w-0">
+          <label for="date" class="mb-1 block text-sm font-medium text-slate-700">Tanggal</label>
+          <input id="date" name="date" type="date" required value="{{ old('date', transaction.date) }}"
+                 class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+        </div>
+        <div class="min-w-0">
+          <label for="amount" class="mb-1 block text-sm font-medium text-slate-700">Nominal (Rp)</label>
+          <input id="amount" name="amount" type="number" min="1" step="1" required inputmode="numeric"
+                 value="{{ old('amount', transaction.amount) }}"
+                 class="block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+        </div>
+      </div>
+
+      <div>
+        <label for="category" class="mb-1 block text-sm font-medium text-slate-700">Kategori</label>
+        <input id="category" name="category" type="text" required maxlength="100" list="category-options"
+               value="{{ old('category', transaction.category) }}"
+               class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+        <datalist id="category-options">
+          <option value="Gaji"><option value="Penjualan"><option value="Makan & Minum">
+          <option value="Transport"><option value="Belanja"><option value="Tagihan"><option value="Lainnya">
+        </datalist>
+      </div>
+
+      <div>
+        <label for="note" class="mb-1 block text-sm font-medium text-slate-700">Keterangan <span class="font-normal text-slate-400">(opsional)</span></label>
+        <textarea id="note" name="note" rows="2" maxlength="255"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">{{ old('note', transaction.note or '') }}</textarea>
+      </div>
+
+      <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+        <a href="{{ back }}" class="rounded-lg px-4 py-3 text-center text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50 sm:py-2.5">Batal</a>
+        <button type="submit" class="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700 sm:py-2.5">
+          Simpan Perubahan
+        </button>
+      </div>
+    </form>
+  </section>
+</main>
+{% endblock %}

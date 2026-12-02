@@ -24,6 +24,8 @@ pub fn web(route: &mut Router) {
         route.post("/cashbooks/{id}/delete", cashbook::destroy);
 
         route.post("/transactions", transaction::store);
+        route.get("/transactions/{id}/edit", transaction::edit);
+        route.post("/transactions/{id}/update", transaction::update);
         route.post("/transactions/{id}/delete", transaction::destroy);
 
         // Didaftarkan di grup `web` (bukan `api`) agar bisa memakai sesi login yang sama.

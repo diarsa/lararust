@@ -39,3 +39,21 @@ pub fn is_valid_date(date: &str) -> bool {
 pub fn filled(value: Option<String>) -> Option<String> {
     value.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty())
 }
+
+/// Alamat kembali yang aman untuk redirect: hanya path di aplikasi ini (diawali satu `/`).
+/// Alamat lain, misalnya `https://situs-lain` atau `//situs-lain`, diganti dengan `/`
+/// agar parameter `back` tidak bisa dipakai untuk mengarahkan user ke luar (open redirect).
+pub fn safe_return_url(back: Option<&str>) -> String {
+    match back {
+        Some(url)
+            if url.starts_with('/')
+                && !url.starts_with("//")
+                && !url.contains('\\')
+                && !url.chars().any(char::is_control)
+                && url.len() <= 2000 =>
+        {
+            url.to_owned()
+        }
+        _ => "/".to_owned(),
+    }
+}

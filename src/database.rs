@@ -6,7 +6,8 @@
 //! - `transactions.date` tetap teks `YYYY-MM-DD` (`CHAR(10)`) karena model memakai `String`;
 //!   urutan teksnya sama dengan urutan tanggal, jadi tetap bisa dipakai indeks dan `ORDER BY`.
 //!
-//! MySQL tidak mendukung `CREATE INDEX IF NOT EXISTS`, jadi indeks ditulis di dalam `CREATE TABLE`.
+//! MySQL tidak mendukung `CREATE INDEX IF NOT EXISTS`, jadi indeks ditulis di dalam `CREATE TABLE`,
+//! dan indeks yang ditambahkan belakangan dicek lewat `information_schema` sebelum `ALTER TABLE`.
 
 use laravel::db;
 
@@ -54,6 +55,7 @@ pub async fn create_tables() -> laravel::Result<()> {
             amount BIGINT NOT NULL,
             created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             KEY transactions_user_cashbook_date_index (user_id, cashbook_id, date),
+            KEY transactions_user_date_index (user_id, date),
             KEY transactions_cashbook_id_foreign (cashbook_id),
             CONSTRAINT transactions_type_check CHECK (type IN ('income', 'expense')),
             CONSTRAINT transactions_amount_check CHECK (amount > 0),
@@ -65,6 +67,31 @@ pub async fn create_tables() -> laravel::Result<()> {
     )
     .statement()
     .await?;
+
+    ensure_user_date_index().await?;
+
+    Ok(())
+}
+
+/// Indeks `(user_id, date)` untuk riwayat berhalaman di semua buku kas: MySQL cukup membaca
+/// indeks dari tanggal terbaru dan berhenti setelah satu halaman, tanpa mengurutkan semua
+/// transaksi user. Tabel yang dibuat sebelum indeks ini ada akan ditambahkan sekali saat boot
+/// (pada tabel besar butuh beberapa detik).
+async fn ensure_user_date_index() -> laravel::Result<()> {
+    let exists: Option<i64> = db::query!(
+        "SELECT COUNT(*) FROM information_schema.statistics
+        WHERE table_schema = DATABASE()
+            AND table_name = 'transactions'
+            AND index_name = 'transactions_user_date_index'"
+    )
+    .scalar()
+    .await?;
+
+    if exists.unwrap_or(0) == 0 {
+        db::query!("ALTER TABLE transactions ADD INDEX transactions_user_date_index (user_id, date)")
+            .statement()
+            .await?;
+    }
 
     Ok(())
 }

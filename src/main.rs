@@ -26,7 +26,7 @@ fn main() -> ExitCode {
         .with_routing(|routing, _| {
             routing.web(routes::web);
         })
-        // Membuat tabel SQLite secara otomatis setiap kali aplikasi boot.
+        // Membuat tabel MySQL secara otomatis setiap kali aplikasi boot.
         .booted(|_app| async move { database::create_tables().await })
         .run()
 }

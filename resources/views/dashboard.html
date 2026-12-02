@@ -8,22 +8,7 @@
 {% set selected_book = old("cashbook_id", active_id) %}
 {% set old_kind = old("kind", "expense") %}
 
-<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/75">
-  <div class="safe-x mx-auto flex max-w-6xl items-center justify-between gap-3 py-3 sm:py-4">
-    <a href="/" class="flex min-w-0 items-center gap-2.5 sm:gap-3">
-      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">K</span>
-      <span class="truncate text-base font-bold text-slate-900 sm:text-lg">{{ app_name }}</span>
-    </a>
-    <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-      <span class="hidden text-sm text-slate-600 md:inline">Halloo, <strong class="text-slate-900">{{ user.name }}</strong></span>
-      <a href="/api/summary" class="hidden rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 sm:inline">API JSON</a>
-      <form method="POST" action="/logout">
-        {{ csrf_field() }}
-        <button type="submit" class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">Logout</button>
-      </form>
-    </div>
-  </div>
-</header>
+{% include "partials.header" %}
 
 <main class="safe-x safe-bottom mx-auto max-w-6xl space-y-5 pt-4 sm:space-y-6 sm:pt-6">
   <p data-animate style="--i: 0" class="text-sm text-slate-600 md:hidden">
@@ -145,7 +130,7 @@
 
             <div>
               <label for="note" class="mb-1 block text-sm font-medium text-slate-700">Keterangan <span class="font-normal text-slate-400">(opsional)</span></label>
-              <textarea id="note" name="note" rows="2" maxlength="500"
+              <textarea id="note" name="note" rows="2" maxlength="255"
                         class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">{{ old('note') }}</textarea>
             </div>
 
@@ -194,17 +179,59 @@
       </section>
     </div>
 
-    {# ===== Riwayat transaksi: kartu di HP, tabel di layar lebar ===== #}
+    {# ===== Riwayat transaksi: pencarian, kartu di HP / tabel di layar lebar, dan halaman ===== #}
+    {% set edit_back = current_url | urlencode %}
+    {% set rows = transactions.data %}
     <section data-animate style="--i: 4" class="order-2 min-w-0 rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 lg:order-none lg:col-span-2">
       <div class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
         <h2 class="text-base font-semibold text-slate-900">Riwayat Transaksi</h2>
-        <span class="shrink-0 text-xs text-slate-400">{{ transactions | length }} transaksi</span>
+        <span class="shrink-0 text-xs text-slate-400">
+          {{ transactions.total }} transaksi{% if search.is_active %} ditemukan{% endif %}
+        </span>
       </div>
 
-      {% if transactions %}
+      {# Form pencarian (GET), filter buku kas aktif ikut terkirim #}
+      <form method="GET" action="/" role="search" class="space-y-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3.5 sm:px-5">
+        {% if active_id is not none %}<input type="hidden" name="cashbook_id" value="{{ active_id }}">{% endif %}
+        <div class="flex gap-2">
+          <label for="search-q" class="sr-only">Cari transaksi</label>
+          <input id="search-q" name="q" type="search" maxlength="100" value="{{ search.q or '' }}"
+                 placeholder="Cari kategori, keterangan, atau nominal…"
+                 class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+          <button type="submit" class="shrink-0 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700 sm:py-2">Cari</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+          <div class="col-span-2 sm:col-span-1">
+            <label for="search-kind" class="mb-1 block text-xs font-medium text-slate-500">Jenis</label>
+            <select id="search-kind" name="kind" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+              <option value="">Semua jenis</option>
+              <option value="income" {% if search.kind == "income" %}selected{% endif %}>Pemasukan</option>
+              <option value="expense" {% if search.kind == "expense" %}selected{% endif %}>Pengeluaran</option>
+            </select>
+          </div>
+          <div class="min-w-0">
+            <label for="search-from" class="mb-1 block text-xs font-medium text-slate-500">Dari tanggal</label>
+            <input id="search-from" name="from" type="date" value="{{ search.from or '' }}"
+                   class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          </div>
+          <div class="min-w-0">
+            <label for="search-to" class="mb-1 block text-xs font-medium text-slate-500">Sampai tanggal</label>
+            <input id="search-to" name="to" type="date" value="{{ search.to or '' }}"
+                   class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          </div>
+          {% if search.is_active %}
+            <a href="/{% if active_id is not none %}?cashbook_id={{ active_id }}{% endif %}"
+               class="col-span-2 rounded-lg px-3 py-2 text-center text-sm font-medium text-slate-600 ring-1 ring-slate-300 hover:bg-white sm:col-span-1">
+              Reset
+            </a>
+          {% endif %}
+        </div>
+      </form>
+
+      {% if rows %}
         {# HP: daftar kartu, tanpa geser horizontal #}
         <ul class="divide-y divide-slate-100 sm:hidden">
-          {% for tx in transactions %}
+          {% for tx in rows %}
             <li data-removable data-animate-row style="--i: {{ loop.index0 if loop.index0 < 15 else 15 }}"
                 class="flex items-start gap-3 px-4 py-3">
               <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-bold {% if tx.is_income %}bg-emerald-50 text-emerald-600{% else %}bg-rose-50 text-rose-600{% endif %}" aria-hidden="true">
@@ -223,10 +250,14 @@
                     <span class="shrink-0">{{ tx.date_display }}</span>
                     <span class="truncate rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{{ tx.cashbook_name }}</span>
                   </p>
-                  <form method="POST" action="/transactions/{{ tx.id }}/delete" class="-my-1 shrink-0" data-confirm="Hapus transaksi ini?">
-                    {{ csrf_field() }}
-                    <button type="submit" class="rounded-md px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
-                  </form>
+                  <div class="-my-1 flex shrink-0 items-center">
+                    <a href="/transactions/{{ tx.id }}/edit?back={{ edit_back }}"
+                       class="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">Edit</a>
+                    <form method="POST" action="/transactions/{{ tx.id }}/delete" data-confirm="Hapus transaksi ini?">
+                      {{ csrf_field() }}
+                      <button type="submit" class="rounded-md px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
+                    </form>
+                  </div>
                 </div>
               </div>
             </li>
@@ -246,7 +277,7 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              {% for tx in transactions %}
+              {% for tx in rows %}
                 <tr data-removable data-animate-row style="--i: {{ loop.index0 if loop.index0 < 15 else 15 }}" class="hover:bg-slate-50">
                   <td class="whitespace-nowrap px-5 py-3 text-slate-600">{{ tx.date_display }}</td>
                   <td class="whitespace-nowrap px-5 py-3">
@@ -260,18 +291,72 @@
                     {% if tx.is_income %}+{% else %}−{% endif %} {{ tx.amount_display }}
                   </td>
                   <td class="whitespace-nowrap px-5 py-3 text-right">
-                    <form method="POST" action="/transactions/{{ tx.id }}/delete" data-confirm="Hapus transaksi ini?">
-                      {{ csrf_field() }}
-                      <button type="submit" class="rounded-md px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
-                    </form>
+                    <div class="flex items-center justify-end gap-1">
+                      <a href="/transactions/{{ tx.id }}/edit?back={{ edit_back }}"
+                         class="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Edit</a>
+                      <form method="POST" action="/transactions/{{ tx.id }}/delete" data-confirm="Hapus transaksi ini?">
+                        {{ csrf_field() }}
+                        <button type="submit" class="rounded-md px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
+      {% elif transactions.current_page > transactions.last_page %}
+        <div class="px-5 py-12 text-center text-sm text-slate-500">
+          Halaman {{ transactions.current_page }} kosong.
+          <a href="{{ transactions.last_page_url }}" class="font-medium text-emerald-700 hover:underline">Ke halaman terakhir</a>
+        </div>
+      {% elif search.is_active %}
+        <div class="px-5 py-12 text-center text-sm text-slate-500">Tidak ada transaksi yang cocok dengan pencarian.</div>
       {% else %}
         <div class="px-5 py-12 text-center text-sm text-slate-500">Belum ada transaksi di buku kas ini.</div>
+      {% endif %}
+
+      {# Navigasi halaman: link halaman membawa filter yang sedang aktif #}
+      {% if transactions.last_page > 1 %}
+        <nav aria-label="Halaman riwayat" class="flex flex-col items-center gap-3 border-t border-slate-100 px-4 py-3.5 sm:flex-row sm:justify-between sm:px-5">
+          <p class="text-xs text-slate-500">
+            {% if transactions.from %}
+              Menampilkan <span class="font-medium text-slate-700">{{ transactions.from }}–{{ transactions.to }}</span>
+              dari <span class="font-medium text-slate-700">{{ transactions.total }}</span>
+            {% else %}
+              Halaman {{ transactions.current_page }} dari {{ transactions.last_page }}
+            {% endif %}
+          </p>
+          <div class="flex items-center gap-1">
+            {% set prev_url = transactions.prev_page_url %}
+            {% set next_url = transactions.next_page_url %}
+            {% if prev_url %}
+              <a href="{{ prev_url }}" rel="prev" class="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">‹ Sebelumnya</a>
+            {% else %}
+              <span class="cursor-not-allowed rounded-lg px-3 py-2 text-sm font-medium text-slate-300 ring-1 ring-slate-100">‹ Sebelumnya</span>
+            {% endif %}
+
+            {# Nomor halaman: hanya di layar lebar. Di HP cukup "x / y". #}
+            <span class="px-2 text-sm tabular-nums text-slate-600 md:hidden">{{ transactions.current_page }} / {{ transactions.last_page }}</span>
+            <span class="hidden items-center gap-1 md:flex">
+              {% for link in transactions.links[1:-1] %}
+                {% if link.url is none %}
+                  <span class="px-1.5 text-sm text-slate-400">…</span>
+                {% elif link.active %}
+                  <span aria-current="page" class="min-w-9 rounded-lg bg-emerald-600 px-2.5 py-2 text-center text-sm font-semibold tabular-nums text-white">{{ link.label }}</span>
+                {% else %}
+                  <a href="{{ link.url }}" class="min-w-9 rounded-lg px-2.5 py-2 text-center text-sm tabular-nums text-slate-600 hover:bg-slate-100">{{ link.label }}</a>
+                {% endif %}
+              {% endfor %}
+            </span>
+
+            {% if next_url %}
+              <a href="{{ next_url }}" rel="next" class="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">Berikutnya ›</a>
+            {% else %}
+              <span class="cursor-not-allowed rounded-lg px-3 py-2 text-sm font-medium text-slate-300 ring-1 ring-slate-100">Berikutnya ›</span>
+            {% endif %}
+          </div>
+        </nav>
       {% endif %}
     </section>
   </div>
