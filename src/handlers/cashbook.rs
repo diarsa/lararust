@@ -4,7 +4,10 @@ use laravel::auth::Authenticated;
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::models::{Cashbook, User};
+use laravel::db;
+
+use crate::handlers::transfer;
+use crate::models::{Cashbook, Transfer, User};
 use crate::support::filled;
 
 #[laravel::input]
@@ -47,8 +50,26 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, Params(id): Param
         .or_abort(404)?;
     let name = cashbook.name.clone();
 
-    cashbook.transactions().delete().await?;
-    cashbook.delete().await?;
+    db::transaction(async |_tx| {
+        // Transfer yang melibatkan buku kas ini juga punya sisi di buku kas lain. Sisi itu ikut
+        // dihapus, supaya saldo buku kas lain tidak menyimpan setengah transfer.
+        let transfer_ids: Vec<i64> = user
+            .transfers()
+            .filter(Transfer::from_cashbook_id.eq(id) | Transfer::to_cashbook_id.eq(id))
+            .get()
+            .await?
+            .into_iter()
+            .map(|transfer| transfer.id)
+            .collect();
+        for transfer_id in transfer_ids {
+            transfer::delete_transfer(&user, transfer_id).await?;
+        }
+
+        cashbook.transactions().delete().await?;
+        cashbook.delete().await?;
+        Ok(())
+    })
+    .await?;
 
     Ok(Redirect::to("/").with("success", format!("Buku kas \"{name}\" beserta transaksinya sudah dihapus.")))
 }

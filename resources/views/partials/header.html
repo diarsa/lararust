@@ -1,5 +1,5 @@
 {# Header bersama untuk halaman yang wajib login. Butuh `user` di data view. #}
-<header class="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/75">
+<header class="sticky top-0 z-40 print:hidden border-b border-slate-200 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/75">
   <div class="safe-x mx-auto flex max-w-6xl items-center justify-between gap-3 py-3 sm:py-4">
     <a href="/" class="flex min-w-0 items-center gap-2.5 sm:gap-3">
       <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 font-bold text-white">K</span>
@@ -7,7 +7,8 @@
     </a>
     <div class="flex shrink-0 items-center gap-2 sm:gap-3">
       <span class="hidden text-sm text-slate-600 md:inline">Halloo, <strong class="text-slate-900">{{ user.name }}</strong></span>
-      <a href="/api/summary" class="hidden rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 sm:inline">API JSON</a>
+      <a href="/laporan" class="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Laporan</a>
+      <a href="/api/summary" class="hidden rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 lg:inline">API JSON</a>
       <form method="POST" action="/logout">
         {{ csrf_field() }}
         <button type="submit" class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">Logout</button>

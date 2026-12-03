@@ -62,6 +62,33 @@
     body.page-leaving #page-progress { opacity: 1; animation: progress 1.2s var(--ease-out) forwards; }
     body.page-leaving main { opacity: .65; transition: opacity .3s ease; }
 
+    /* ===== Toast: notifikasi sukses yang melayang dan hilang sendiri ===== */
+    /* Diletakkan di bawah header (tinggi ~60px di HP, ~68px di layar lebar) agar tidak menutupi tombol Logout. */
+    #toasts {
+      position: fixed; z-index: 60; pointer-events: none;
+      top: calc(4.5rem + env(safe-area-inset-top)); left: 1rem; right: 1rem;
+      display: flex; flex-direction: column; align-items: center; gap: .5rem;
+    }
+    @media (min-width: 640px) { #toasts { top: 5rem; left: auto; right: 1.25rem; align-items: flex-end; } }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(-12px) scale(.96); } to { opacity: 1; transform: none; } }
+    @keyframes toast-out { to { opacity: 0; transform: translateY(-8px) scale(.96); } }
+    @keyframes toast-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+    [data-toast] { pointer-events: auto; animation: toast-in .45s var(--ease-out) both; }
+    [data-toast].is-leaving { animation: toast-out .3s ease forwards; }
+    /* Bilah waktu: saat habis, toast ditutup. Berhenti selama toast disorot. */
+    [data-toast-progress] { transform-origin: left; animation: toast-timer 4s linear forwards; }
+    [data-toast]:hover [data-toast-progress] { animation-play-state: paused; }
+
+    /* ===== Modal konfirmasi ===== */
+    @keyframes dialog-in { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+    @keyframes dialog-out { to { opacity: 0; transform: translateY(4px) scale(.97); } }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes fade-out { to { opacity: 0; } }
+    #confirm-dialog[open] { animation: dialog-in .25s var(--ease-out) both; }
+    #confirm-dialog::backdrop { background: rgb(15 23 42 / .5); backdrop-filter: blur(2px); animation: fade-in .2s ease both; }
+    #confirm-dialog.is-closing { animation: dialog-out .15s ease forwards; }
+    #confirm-dialog.is-closing::backdrop { animation: fade-out .15s ease forwards; }
+
     /* ===== Mobile ===== */
     html { -webkit-text-size-adjust: 100%; }
     body { overflow-x: clip; }
@@ -79,6 +106,12 @@
     .safe-bottom { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
     button, a, label, summary { -webkit-tap-highlight-color: transparent; }
 
+    /* Cetak: tanpa toast, modal, bilah progres, dan animasi masuk (agar tidak tercetak transparan). */
+    @media print {
+      #toasts, #confirm-dialog, #page-progress { display: none !important; }
+      [data-animate], [data-animate-row] { animation: none !important; opacity: 1 !important; transform: none !important; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: .001ms !important; animation-delay: 0ms !important; transition-duration: .001ms !important;
@@ -90,6 +123,34 @@
   <div id="page-progress" aria-hidden="true"></div>
 
   {% block body %}{% endblock %}
+
+  {# Wadah toast. Pesan sukses dari server (flash `success`) ditampilkan sebagai toast oleh skrip di bawah. #}
+  <div id="toasts" aria-live="polite" data-success="{{ session('success') or '' }}"></div>
+
+  {# Modal konfirmasi untuk form bertanda data-confirm (judul & tombol bisa diatur per form). #}
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message"
+          class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-white p-0 text-slate-800 shadow-2xl ring-1 ring-slate-200">
+    <div class="p-5 sm:p-6">
+      <div class="flex items-start gap-4">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600" aria-hidden="true">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6"/>
+          </svg>
+        </span>
+        <div class="min-w-0 pt-0.5">
+          <h2 id="confirm-title" class="text-base font-semibold text-slate-900">Yakin?</h2>
+          <p id="confirm-message" class="mt-1 break-words text-sm text-slate-600"></p>
+          <p class="mt-2 text-xs text-slate-400">Tindakan ini tidak bisa dibatalkan.</p>
+        </div>
+      </div>
+      <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" data-confirm-cancel
+                class="rounded-lg px-4 py-3 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 sm:py-2">Batal</button>
+        <button type="button" data-confirm-ok
+                class="rounded-lg bg-rose-600 px-4 py-3 text-sm font-semibold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2 sm:py-2">Ya, lanjutkan</button>
+      </div>
+    </div>
+  </dialog>
 
   <script>
     (function () {
@@ -142,13 +203,113 @@
         });
       }
 
-      // Submit: konfirmasi (pesan dari data-confirm yang sudah di-escape HTML), spinner, lalu
-      // animasi hapus untuk baris bertanda data-removable sebelum form benar-benar dikirim.
+      // ===== Toast =====
+      // showToast(pesan, 'success' | 'error'). Pesan dipasang lewat textContent, jadi aman dari HTML.
+      var toastRoot = document.getElementById('toasts');
+      var TOAST_TONES = {
+        success: { icon: 'bg-emerald-100 text-emerald-600', bar: 'bg-emerald-500', glyph: '&#10003;' },
+        error: { icon: 'bg-rose-100 text-rose-600', bar: 'bg-rose-500', glyph: '!' }
+      };
+      function dismissToast(toast) {
+        if (toast.classList.contains('is-leaving')) return;
+        toast.classList.add('is-leaving');
+        setTimeout(function () { toast.remove(); }, reduceMotion ? 0 : 300);
+      }
+      function showToast(message, type) {
+        if (!toastRoot || !message) return;
+        var tone = TOAST_TONES[type] || TOAST_TONES.success;
+        var toast = document.createElement('div');
+        toast.setAttribute('data-toast', '');
+        toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+        toast.className = 'relative flex w-full max-w-sm items-start gap-3 overflow-hidden rounded-xl bg-white py-3 pl-4 pr-2 shadow-lg ring-1 ring-slate-900/10';
+        toast.innerHTML =
+          '<span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold ' + tone.icon + '" aria-hidden="true">' + tone.glyph + '</span>' +
+          '<p data-toast-message class="min-w-0 flex-1 break-words pt-0.5 text-sm font-medium text-slate-800"></p>' +
+          '<button type="button" aria-label="Tutup notifikasi" class="-my-0.5 shrink-0 rounded-md px-2 py-0.5 text-lg leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700">&times;</button>' +
+          '<span data-toast-progress class="absolute inset-x-0 bottom-0 h-0.5 ' + tone.bar + '"></span>';
+        toast.querySelector('[data-toast-message]').textContent = message;
+        toast.querySelector('button').addEventListener('click', function () { dismissToast(toast); });
+
+        var progress = toast.querySelector('[data-toast-progress]');
+        if (reduceMotion) {
+          // Tanpa animasi, bilah waktu tidak bisa dipakai sebagai pengatur waktu.
+          progress.remove();
+          setTimeout(function () { dismissToast(toast); }, 5000);
+        } else {
+          progress.addEventListener('animationend', function () { dismissToast(toast); });
+        }
+
+        // Paling banyak 3 toast sekaligus; yang terlama dibuang.
+        var existing = toastRoot.querySelectorAll('[data-toast]:not(.is-leaving)');
+        if (existing.length >= 3) dismissToast(existing[0]);
+        toastRoot.appendChild(toast);
+      }
+      window.showToast = showToast;
+      if (toastRoot) showToast(toastRoot.getAttribute('data-success'), 'success');
+
+      // ===== Modal konfirmasi =====
+      // Form bertanda data-confirm="pesan" ditahan dulu sampai user menekan tombol konfirmasi.
+      // Opsional: data-confirm-title="Judul" dan data-confirm-button="Teks tombol".
+      var dialog = document.getElementById('confirm-dialog');
+      var dialogTitle = document.getElementById('confirm-title');
+      var dialogMessage = document.getElementById('confirm-message');
+      var dialogOk = dialog && dialog.querySelector('[data-confirm-ok]');
+      var dialogCancel = dialog && dialog.querySelector('[data-confirm-cancel]');
+      var pending = null;
+
+      function submitConfirmed(form, submitter) {
+        form.setAttribute('data-confirmed', '');
+        // requestSubmit memicu event submit lagi, jadi spinner dan animasi hapus tetap berjalan.
+        if (typeof form.requestSubmit === 'function') {
+          form.requestSubmit(submitter && submitter.form === form ? submitter : undefined);
+        } else {
+          form.submit();
+        }
+      }
+      function openConfirm(form, submitter) {
+        var message = form.getAttribute('data-confirm');
+        if (!dialog || typeof dialog.showModal !== 'function') {
+          if (window.confirm(message)) submitConfirmed(form, submitter);
+          return;
+        }
+        pending = { form: form, submitter: submitter };
+        dialogTitle.textContent = form.getAttribute('data-confirm-title') || 'Yakin?';
+        dialogMessage.textContent = message;
+        dialogOk.textContent = form.getAttribute('data-confirm-button') || 'Ya, lanjutkan';
+        dialog.classList.remove('is-closing');
+        dialog.showModal();
+        // Fokus awal di "Batal": menekan Enter tanpa sengaja tidak menghapus apa pun.
+        dialogCancel.focus();
+      }
+      function closeConfirm(confirmed) {
+        if (!pending) return;
+        var request = pending;
+        pending = null;
+        function finish() {
+          dialog.close();
+          dialog.classList.remove('is-closing');
+          if (confirmed) submitConfirmed(request.form, request.submitter);
+        }
+        if (reduceMotion) return finish();
+        dialog.classList.add('is-closing');
+        setTimeout(finish, 150);
+      }
+      if (dialog) {
+        dialogOk.addEventListener('click', function () { closeConfirm(true); });
+        dialogCancel.addEventListener('click', function () { closeConfirm(false); });
+        // Esc: tutup dengan animasi, bukan langsung hilang.
+        dialog.addEventListener('cancel', function (event) { event.preventDefault(); closeConfirm(false); });
+        // Klik di luar kotak (area latar) menutup modal.
+        dialog.addEventListener('click', function (event) { if (event.target === dialog) closeConfirm(false); });
+      }
+
+      // Submit: konfirmasi lewat modal, spinner, lalu animasi hapus untuk baris bertanda
+      // data-removable sebelum form benar-benar dikirim.
       document.addEventListener('submit', function (event) {
         var form = event.target;
-        var message = form.getAttribute('data-confirm');
-        if (message && !window.confirm(message)) {
+        if (form.hasAttribute('data-confirm') && !form.hasAttribute('data-confirmed')) {
           event.preventDefault();
+          openConfirm(form, event.submitter);
           return;
         }
         if (event.defaultPrevented) return;
@@ -183,6 +344,9 @@
         document.body.classList.remove('page-leaving');
         document.querySelectorAll('.is-loading, .is-removing').forEach(function (element) {
           element.classList.remove('is-loading', 'is-removing');
+        });
+        document.querySelectorAll('form[data-confirmed]').forEach(function (form) {
+          form.removeAttribute('data-confirmed');
         });
       });
     })();

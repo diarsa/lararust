@@ -3,7 +3,7 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::routing::Router;
 
-use crate::handlers::{api, auth, cashbook, dashboard, transaction};
+use crate::handlers::{api, auth, cashbook, dashboard, report, transaction, transfer};
 
 pub fn web(route: &mut Router) {
     // Halaman tamu: user yang sudah login diarahkan ke dashboard.
@@ -27,6 +27,11 @@ pub fn web(route: &mut Router) {
         route.get("/transactions/{id}/edit", transaction::edit);
         route.post("/transactions/{id}/update", transaction::update);
         route.post("/transactions/{id}/delete", transaction::destroy);
+
+        route.post("/transfers", transfer::store);
+
+        route.get("/laporan", report::index);
+        route.get("/laporan/csv", report::csv);
 
         // Didaftarkan di grup `web` (bukan `api`) agar bisa memakai sesi login yang sama.
         route.get("/api/summary", api::summary);

@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use laravel::view::View;
 
 use crate::models::{Cashbook, EXPENSE, INCOME, Transaction, User};
+use crate::handlers::transfer;
 use crate::summary;
 use crate::support::{filled, is_valid_date, rupiah, safe_return_url};
 
@@ -110,6 +111,8 @@ pub async fn edit(
     Query(query): Query<EditQuery>,
 ) -> laravel::Result<View> {
     let transaction = owned_transaction(&user, id).await?;
+    // Sisi transfer tidak diedit satu per satu (kedua sisi harus sama); hapus lalu buat ulang.
+    transaction.transfer_id.is_none().then_some(()).or_abort(403)?;
     let books = summary::cashbooks_for(user.id).await?;
     let back = safe_return_url(query.back.as_deref());
     let amount_display = rupiah(transaction.amount);
@@ -127,6 +130,7 @@ pub async fn update(
     request: Request,
 ) -> laravel::Result<Redirect> {
     let mut transaction = owned_transaction(&user, id).await?;
+    transaction.transfer_id.is_none().then_some(()).or_abort(403)?;
     let input = request.parse::<TransactionInput>()?;
     let back = safe_return_url(input.back.as_deref());
     let valid = match validate(input)? {
@@ -149,9 +153,14 @@ pub async fn update(
     Ok(Redirect::to(back).with("success", format!("Transaksi di \"{}\" sudah diperbarui.", cashbook.name)))
 }
 
-/// `POST /transactions/{id}/delete`
+/// `POST /transactions/{id}/delete`. Untuk sisi transfer, kedua sisi dan transfernya ikut dihapus.
 pub async fn destroy(Authenticated(user): Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let transaction = owned_transaction(&user, id).await?;
+
+    if let Some(transfer_id) = transaction.transfer_id {
+        transfer::delete_transfer(&user, transfer_id).await?;
+        return Ok(Redirect::back().with("success", "Transfer sudah dihapus dari kedua buku kas."));
+    }
 
     transaction.delete().await?;
 

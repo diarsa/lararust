@@ -3,7 +3,6 @@
 {% block title %}Dashboard · {{ app_name }}{% endblock %}
 
 {% block body %}
-{% set flash_success = session("success") %}
 {% set flash_error = session("error") %}
 {% set selected_book = old("cashbook_id", active_id) %}
 {% set old_kind = old("kind", "expense") %}
@@ -15,12 +14,6 @@
     Halloo, <strong class="text-slate-900">{{ user.name }}</strong>
   </p>
 
-  {% if flash_success %}
-    <div data-flash class="flex items-start justify-between gap-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ring-1 ring-emerald-200">
-      <span class="min-w-0 break-words">{{ flash_success }}</span>
-      <button type="button" data-flash-close aria-label="Tutup" class="-my-1.5 -mr-1.5 shrink-0 rounded px-2 py-1 text-lg leading-none text-emerald-700/70 hover:bg-emerald-100 hover:text-emerald-900">&times;</button>
-    </div>
-  {% endif %}
   {% if flash_error %}
     <div data-flash class="flex items-start justify-between gap-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200">
       <span class="min-w-0 break-words">{{ flash_error }}</span>
@@ -64,7 +57,12 @@
       <div data-animate style="--i: 3"
            class="lift flex items-center justify-between gap-3 rounded-2xl px-4 py-4 shadow-sm ring-1 sm:block sm:p-5 {% if totals.balance < 0 %}bg-rose-600 ring-rose-600{% else %}bg-slate-900 ring-slate-900{% endif %}">
         <p class="text-sm text-slate-300">Saldo Akhir</p>
-        <p class="text-right text-xl font-bold tabular-nums text-white sm:mt-2 sm:text-left sm:text-2xl" data-countup="{{ totals.balance }}">{{ totals.balance_display }}</p>
+        <div class="text-right sm:text-left">
+          <p class="text-xl font-bold tabular-nums text-white sm:mt-2 sm:text-2xl" data-countup="{{ totals.balance }}">{{ totals.balance_display }}</p>
+          {% if active_id is not none and totals.transfer_net != 0 %}
+            <p class="mt-0.5 text-xs text-slate-300">termasuk transfer bersih {% if totals.transfer_net > 0 %}+{% endif %}{{ totals.transfer_net_display }}</p>
+          {% endif %}
+        </div>
       </div>
     </div>
   </section>
@@ -143,7 +141,65 @@
         {% endif %}
       </section>
 
-      <section data-animate style="--i: 5" class="order-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
+      {# ===== Transfer antar kas: butuh minimal dua buku kas ===== #}
+      {% if books | length >= 2 %}
+        {% set transfer_from = old("from_cashbook_id", active_id or books[0].id) | string %}
+        {% set transfer_to = old("to_cashbook_id", "") | string %}
+        <section data-animate style="--i: 5" class="order-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
+          <h2 class="text-base font-semibold text-slate-900">Transfer Antar Kas</h2>
+          <p class="mb-4 mt-0.5 text-xs text-slate-500">Pindahkan dana tanpa mengubah total pemasukan atau pengeluaran.</p>
+          <form method="POST" action="/transfers" class="space-y-4" data-transfer-form>
+            {{ csrf_field() }}
+            <div class="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+              <div class="min-w-0">
+                <label for="from_cashbook_id" class="mb-1 block text-sm font-medium text-slate-700">Dari</label>
+                <select id="from_cashbook_id" name="from_cashbook_id" required
+                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+                  {% for book in books %}
+                    <option value="{{ book.id }}" data-balance="{{ book.balance_display }}" {% if transfer_from == (book.id | string) %}selected{% endif %}>{{ book.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <button type="button" data-transfer-swap aria-label="Tukar asal dan tujuan" title="Tukar"
+                      class="mb-0.5 rounded-lg px-2 py-2 text-slate-500 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-800">⇄</button>
+              <div class="min-w-0">
+                <label for="to_cashbook_id" class="mb-1 block text-sm font-medium text-slate-700">Ke</label>
+                <select id="to_cashbook_id" name="to_cashbook_id" required
+                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+                  {% for book in books %}
+                    <option value="{{ book.id }}" {% if transfer_to == (book.id | string) %}selected{% endif %}>{{ book.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <p class="-mt-2 text-xs text-slate-500">Saldo tersedia: <span data-transfer-balance class="font-medium text-slate-700"></span></p>
+
+            <div class="grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 min-[400px]:gap-3">
+              <div class="min-w-0">
+                <label for="transfer_date" class="mb-1 block text-sm font-medium text-slate-700">Tanggal</label>
+                <input id="transfer_date" name="transfer_date" type="date" required value="{{ old('transfer_date') }}" data-default-today
+                       class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm sm:py-2">
+              </div>
+              <div class="min-w-0">
+                <label for="transfer_amount" class="mb-1 block text-sm font-medium text-slate-700">Nominal (Rp)</label>
+                <input id="transfer_amount" name="transfer_amount" type="number" min="1" step="1" required inputmode="numeric"
+                       value="{{ old('transfer_amount') }}" placeholder="500000"
+                       class="block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+              </div>
+            </div>
+            <div>
+              <label for="transfer_note" class="mb-1 block text-sm font-medium text-slate-700">Keterangan <span class="font-normal text-slate-400">(opsional)</span></label>
+              <input id="transfer_note" name="transfer_note" type="text" maxlength="150" value="{{ old('transfer_note') }}" placeholder="mis. Setor tunai ke bank"
+                     class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm sm:py-2">
+            </div>
+            <button type="submit" class="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-700 sm:py-2.5">
+              Transfer Dana
+            </button>
+          </form>
+        </section>
+      {% endif %}
+
+      <section data-animate style="--i: 6" class="order-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
         <h2 class="mb-3 text-base font-semibold text-slate-900 sm:mb-4">Buku Kas Saya</h2>
         <ul class="divide-y divide-slate-100">
           {% for book in books %}
@@ -156,7 +212,8 @@
                 <p class="text-xs text-slate-400">{{ book.transaction_count }} transaksi</p>
               </a>
               <form method="POST" action="/cashbooks/{{ book.id }}/delete" class="shrink-0"
-                    data-confirm="Hapus buku kas &quot;{{ book.name }}&quot; beserta {{ book.transaction_count }} transaksinya?">
+                    data-confirm-title="Hapus buku kas?" data-confirm-button="Hapus buku kas"
+                    data-confirm="Buku kas &quot;{{ book.name }}&quot; beserta {{ book.transaction_count }} transaksinya akan dihapus.{% if book.transfer_in or book.transfer_out %} Transfer yang melibatkan buku kas ini juga dihapus dari buku kas lainnya.{% endif %}">
                 {{ csrf_field() }}
                 <button type="submit" class="rounded-md px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
               </form>
@@ -184,10 +241,15 @@
     {% set rows = transactions.data %}
     <section data-animate style="--i: 4" class="order-2 min-w-0 rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 lg:order-none lg:col-span-2">
       <div class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
-        <h2 class="text-base font-semibold text-slate-900">Riwayat Transaksi</h2>
-        <span class="shrink-0 text-xs text-slate-400">
-          {{ transactions.total }} transaksi{% if search.is_active %} ditemukan{% endif %}
-        </span>
+        <div class="min-w-0">
+          <h2 class="text-base font-semibold text-slate-900">Riwayat Transaksi</h2>
+          <p class="text-xs text-slate-400">{{ transactions.total }} transaksi{% if search.is_active %} ditemukan{% endif %}</p>
+        </div>
+        <a href="/laporan?{% if active_id is not none %}cashbook_id={{ active_id }}&amp;{% endif %}{% if search.from %}from={{ search.from }}&amp;{% endif %}{% if search.to %}to={{ search.to }}{% endif %}"
+           class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
+          Laporan &amp; Cetak
+        </a>
       </div>
 
       {# Form pencarian (GET), filter buku kas aktif ikut terkirim #}
@@ -207,6 +269,7 @@
               <option value="">Semua jenis</option>
               <option value="income" {% if search.kind == "income" %}selected{% endif %}>Pemasukan</option>
               <option value="expense" {% if search.kind == "expense" %}selected{% endif %}>Pengeluaran</option>
+              <option value="transfer" {% if search.kind == "transfer" %}selected{% endif %}>Transfer</option>
             </select>
           </div>
           <div class="min-w-0">
@@ -239,7 +302,10 @@
               </span>
               <div class="min-w-0 flex-1">
                 <div class="flex items-start justify-between gap-2">
-                  <p class="min-w-0 truncate text-sm font-semibold text-slate-900">{{ tx.category }}</p>
+                  <p class="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900">
+                    <span class="truncate">{{ tx.category }}</span>
+                    {% if tx.is_transfer %}<span class="shrink-0 rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 ring-1 ring-sky-200">Transfer</span>{% endif %}
+                  </p>
                   <p class="shrink-0 text-sm font-semibold tabular-nums {% if tx.is_income %}text-emerald-600{% else %}text-rose-600{% endif %}">
                     {% if tx.is_income %}+{% else %}−{% endif %}{{ tx.amount_display }}
                   </p>
@@ -251,9 +317,11 @@
                     <span class="truncate rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{{ tx.cashbook_name }}</span>
                   </p>
                   <div class="-my-1 flex shrink-0 items-center">
-                    <a href="/transactions/{{ tx.id }}/edit?back={{ edit_back }}"
-                       class="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">Edit</a>
-                    <form method="POST" action="/transactions/{{ tx.id }}/delete" data-confirm="Hapus transaksi ini?">
+                    {% if not tx.is_transfer %}
+                      <a href="/transactions/{{ tx.id }}/edit?back={{ edit_back }}"
+                         class="rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">Edit</a>
+                    {% endif %}
+                    <form method="POST" action="/transactions/{{ tx.id }}/delete" {% if tx.is_transfer %}data-confirm-title="Hapus transfer?" data-confirm-button="Hapus transfer" data-confirm="Transfer {{ tx.amount_display }} pada {{ tx.date_display }} ({{ tx.note }}) akan dihapus dari kedua buku kas."{% else %}data-confirm-title="Hapus transaksi?" data-confirm-button="Hapus" data-confirm="{{ tx.category }} sebesar {{ tx.amount_display }} pada {{ tx.date_display }} di &quot;{{ tx.cashbook_name }}&quot; akan dihapus."{% endif %}>
                       {{ csrf_field() }}
                       <button type="submit" class="rounded-md px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
                     </form>
@@ -284,7 +352,10 @@
                     <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">{{ tx.cashbook_name }}</span>
                   </td>
                   <td class="px-5 py-3">
-                    <p class="font-medium text-slate-900">{{ tx.category }}</p>
+                    <p class="flex items-center gap-1.5 font-medium text-slate-900">
+                      {{ tx.category }}
+                      {% if tx.is_transfer %}<span class="rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 ring-1 ring-sky-200">Transfer</span>{% endif %}
+                    </p>
                     {% if tx.note %}<p class="text-xs text-slate-500">{{ tx.note }}</p>{% endif %}
                   </td>
                   <td class="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums {% if tx.is_income %}text-emerald-600{% else %}text-rose-600{% endif %}">
@@ -292,9 +363,11 @@
                   </td>
                   <td class="whitespace-nowrap px-5 py-3 text-right">
                     <div class="flex items-center justify-end gap-1">
-                      <a href="/transactions/{{ tx.id }}/edit?back={{ edit_back }}"
-                         class="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Edit</a>
-                      <form method="POST" action="/transactions/{{ tx.id }}/delete" data-confirm="Hapus transaksi ini?">
+                      {% if not tx.is_transfer %}
+                        <a href="/transactions/{{ tx.id }}/edit?back={{ edit_back }}"
+                           class="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Edit</a>
+                      {% endif %}
+                      <form method="POST" action="/transactions/{{ tx.id }}/delete" {% if tx.is_transfer %}data-confirm-title="Hapus transfer?" data-confirm-button="Hapus transfer" data-confirm="Transfer {{ tx.amount_display }} pada {{ tx.date_display }} ({{ tx.note }}) akan dihapus dari kedua buku kas."{% else %}data-confirm-title="Hapus transaksi?" data-confirm-button="Hapus" data-confirm="{{ tx.category }} sebesar {{ tx.amount_display }} pada {{ tx.date_display }} di &quot;{{ tx.cashbook_name }}&quot; akan dihapus."{% endif %}>
                         {{ csrf_field() }}
                         <button type="submit" class="rounded-md px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50">Hapus</button>
                       </form>
@@ -365,11 +438,46 @@
 <script>
   (function () {
     // Isi tanggal hari ini bila form belum punya nilai lama.
-    var date = document.getElementById('date');
-    if (date && !date.value) {
-      var now = new Date();
-      now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-      date.value = now.toISOString().slice(0, 10);
+    var now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    var today = now.toISOString().slice(0, 10);
+    document.querySelectorAll('#date, [data-default-today]').forEach(function (input) {
+      if (!input.value) input.value = today;
+    });
+
+    // Transfer: tujuan otomatis berbeda dari asal, tombol tukar, dan saldo asal yang tersedia.
+    var transfer = document.querySelector('[data-transfer-form]');
+    if (transfer) {
+      var from = transfer.querySelector('[name=from_cashbook_id]');
+      var to = transfer.querySelector('[name=to_cashbook_id]');
+      var balance = transfer.querySelector('[data-transfer-balance]');
+      var hasOldTarget = to.querySelector('option[selected]') !== null;
+      function sync(changed) {
+        // Asal dan tujuan tidak boleh sama: geser yang lain ke pilihan pertama yang berbeda.
+        var other = changed === from ? to : from;
+        if (from.value === to.value) {
+          var option = Array.prototype.find.call(other.options, function (o) { return o.value !== changed.value; });
+          if (option) other.value = option.value;
+        }
+        Array.prototype.forEach.call(to.options, function (o) { o.disabled = o.value === from.value; });
+        var selected = from.options[from.selectedIndex];
+        balance.textContent = selected ? selected.getAttribute('data-balance') : '-';
+      }
+      if (!hasOldTarget) to.value = '';
+      if (!to.value || to.value === from.value) {
+        var first = Array.prototype.find.call(to.options, function (o) { return o.value !== from.value; });
+        if (first) to.value = first.value;
+      }
+      from.addEventListener('change', function () { sync(from); });
+      to.addEventListener('change', function () { sync(to); });
+      transfer.querySelector('[data-transfer-swap]').addEventListener('click', function () {
+        var value = from.value;
+        Array.prototype.forEach.call(to.options, function (o) { o.disabled = false; });
+        from.value = to.value;
+        to.value = value;
+        sync(from);
+      });
+      sync(from);
     }
 
     // Di HP, geser baris tab agar buku kas aktif terlihat (tanpa menggulir halaman ke atas/bawah).

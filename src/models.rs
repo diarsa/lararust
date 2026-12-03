@@ -1,4 +1,4 @@
-//! Model `laravel::model` untuk tabel `users`, `cashbooks`, dan `transactions`.
+//! Model `laravel::model` untuk tabel `users`, `cashbooks`, `transactions`, dan `transfers`.
 
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
@@ -23,6 +23,8 @@ pub struct User {
     pub cashbooks: HasMany<Cashbook>,
     #[has_many]
     pub transactions: HasMany<Transaction>,
+    #[has_many]
+    pub transfers: HasMany<Transfer>,
 }
 
 /// Buku kas milik seorang user, seperti "Kas Tunai" atau "Bank BCA".
@@ -53,6 +55,8 @@ pub struct Transaction {
     pub category: String,
     pub note: Option<String>,
     pub amount: i64,
+    /// Terisi bila transaksi ini salah satu sisi transfer antar kas (lihat [`Transfer`]).
+    pub transfer_id: Option<i64>,
     pub created_at: Timestamp,
     #[belongs_to]
     pub user: BelongsTo<User>,
@@ -60,5 +64,29 @@ pub struct Transaction {
     pub cashbook: BelongsTo<Cashbook>,
 }
 
+/// Pemindahan dana dari satu buku kas ke buku kas lain milik user yang sama.
+///
+/// Setiap transfer dicatat sebagai dua transaksi yang saling terkait lewat `transfer_id`:
+/// pengeluaran "Transfer Keluar" di buku kas asal dan pemasukan "Transfer Masuk" di tujuan.
+/// Saldo masing-masing buku kas berubah, tetapi total semua buku kas tetap.
+#[model(table = "transfers")]
+pub struct Transfer {
+    pub id: i64,
+    pub user_id: i64,
+    pub from_cashbook_id: i64,
+    pub to_cashbook_id: i64,
+    /// Tanggal transfer, format `YYYY-MM-DD`.
+    pub date: String,
+    pub amount: i64,
+    pub note: Option<String>,
+    pub created_at: Timestamp,
+    #[belongs_to]
+    pub user: BelongsTo<User>,
+}
+
 pub const INCOME: &str = "income";
 pub const EXPENSE: &str = "expense";
+
+/// Kategori untuk kedua sisi transaksi transfer.
+pub const TRANSFER_OUT_CATEGORY: &str = "Transfer Keluar";
+pub const TRANSFER_IN_CATEGORY: &str = "Transfer Masuk";

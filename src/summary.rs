@@ -1,4 +1,8 @@
 //! Perhitungan saldo per buku kas dan daftar transaksi terbaru, dipakai dashboard dan API.
+//!
+//! Pemasukan dan pengeluaran di sini TIDAK termasuk transfer antar kas: transfer hanya
+//! memindahkan dana, jadi dihitung terpisah (`transfer_in`/`transfer_out`) dan hanya
+//! memengaruhi saldo masing-masing buku kas.
 
 use std::collections::HashMap;
 
@@ -17,6 +21,8 @@ struct CashbookRow {
     description: Option<String>,
     income: i64,
     expense: i64,
+    transfer_in: i64,
+    transfer_out: i64,
     transaction_count: i64,
 }
 
@@ -28,6 +34,8 @@ pub struct CashbookSummary {
     pub description: Option<String>,
     pub income: i64,
     pub expense: i64,
+    pub transfer_in: i64,
+    pub transfer_out: i64,
     pub balance: i64,
     pub transaction_count: i64,
     pub income_display: String,
@@ -42,9 +50,12 @@ pub struct Totals {
     pub income: i64,
     pub expense: i64,
     pub balance: i64,
+    /// Transfer masuk dikurangi transfer keluar. Selalu 0 untuk "Semua Buku Kas".
+    pub transfer_net: i64,
     pub income_display: String,
     pub expense_display: String,
     pub balance_display: String,
+    pub transfer_net_display: String,
 }
 
 /// Transaksi untuk tabel riwayat, lengkap dengan nama buku kasnya.
@@ -62,6 +73,9 @@ pub struct TransactionView {
     pub note: Option<String>,
     pub amount: i64,
     pub amount_display: String,
+    /// Id transfer bila transaksi ini salah satu sisi transfer antar kas.
+    pub transfer_id: Option<i64>,
+    pub is_transfer: bool,
 }
 
 /// Saldo setiap buku kas milik user, dihitung dengan satu query agregat `laravel::db`.
@@ -71,8 +85,10 @@ pub async fn cashbooks_for(user_id: i64) -> laravel::Result<Vec<CashbookSummary>
             c.id AS id,
             c.name AS name,
             c.description AS description,
-            COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS income,
-            COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(CASE WHEN t.type = 'income' AND t.transfer_id IS NULL THEN t.amount ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN t.type = 'expense' AND t.transfer_id IS NULL THEN t.amount ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(CASE WHEN t.type = 'income' AND t.transfer_id IS NOT NULL THEN t.amount ELSE 0 END), 0) AS transfer_in,
+            COALESCE(SUM(CASE WHEN t.type = 'expense' AND t.transfer_id IS NOT NULL THEN t.amount ELSE 0 END), 0) AS transfer_out,
             COUNT(t.id) AS transaction_count
         FROM cashbooks c
         LEFT JOIN transactions t ON t.cashbook_id = c.id AND t.user_id = c.user_id
@@ -86,13 +102,15 @@ pub async fn cashbooks_for(user_id: i64) -> laravel::Result<Vec<CashbookSummary>
     Ok(rows
         .into_iter()
         .map(|row| {
-            let balance = row.income - row.expense;
+            let balance = row.income - row.expense + row.transfer_in - row.transfer_out;
             CashbookSummary {
                 id: row.id,
                 name: row.name,
                 description: row.description,
                 income: row.income,
                 expense: row.expense,
+                transfer_in: row.transfer_in,
+                transfer_out: row.transfer_out,
                 balance,
                 transaction_count: row.transaction_count,
                 income_display: rupiah(row.income),
@@ -111,7 +129,8 @@ pub fn totals(books: &[CashbookSummary], active: Option<i64>) -> Totals {
         .collect();
     let income: i64 = selected.iter().map(|book| book.income).sum();
     let expense: i64 = selected.iter().map(|book| book.expense).sum();
-    let balance = income - expense;
+    let balance: i64 = selected.iter().map(|book| book.balance).sum();
+    let transfer_net = balance - (income - expense);
     let label = match (active, selected.first()) {
         (Some(_), Some(book)) => book.name.clone(),
         _ => "Semua Buku Kas".to_owned(),
@@ -122,9 +141,11 @@ pub fn totals(books: &[CashbookSummary], active: Option<i64>) -> Totals {
         income,
         expense,
         balance,
+        transfer_net,
         income_display: rupiah(income),
         expense_display: rupiah(expense),
         balance_display: rupiah(balance),
+        transfer_net_display: rupiah(transfer_net),
     }
 }
 
@@ -150,6 +171,8 @@ fn to_view(transaction: Transaction, names: &HashMap<i64, &str>) -> TransactionV
         note: transaction.note,
         amount: transaction.amount,
         amount_display: rupiah(transaction.amount),
+        is_transfer: transaction.transfer_id.is_some(),
+        transfer_id: transaction.transfer_id,
     }
 }
 
@@ -191,6 +214,7 @@ pub struct TransactionFilter {
 pub struct Search {
     /// Teks yang dicari di kategori dan keterangan, atau nominal persis bila berupa angka.
     pub q: Option<String>,
+    /// `income`, `expense` (keduanya tanpa transfer), atau `transfer`.
     pub kind: Option<&'static str>,
     pub from: Option<String>,
     pub to: Option<String>,
@@ -200,12 +224,16 @@ pub struct Search {
 
 const MAX_SEARCH_LENGTH: usize = 100;
 
+/// Nilai filter `kind` untuk menampilkan transaksi transfer saja.
+pub const TRANSFER: &str = "transfer";
+
 impl Search {
     pub fn from_filter(filter: &TransactionFilter) -> Self {
         let q = filled(filter.q.clone()).map(|text| text.chars().take(MAX_SEARCH_LENGTH).collect::<String>());
         let kind = match filter.kind.as_deref() {
             Some(INCOME) => Some(INCOME),
             Some(EXPENSE) => Some(EXPENSE),
+            Some(TRANSFER) => Some(TRANSFER),
             _ => None,
         };
         let date = |value: &Option<String>| filled(value.clone()).filter(|date| is_valid_date(date));
@@ -254,7 +282,10 @@ pub async fn search_transactions(
     let page = user
         .transactions()
         .filter(active.map(|id| Transaction::cashbook_id.eq(id)))
-        .filter(search.kind.map(|kind| Transaction::kind.eq(kind)))
+        .filter(search.kind.map(|kind| match kind {
+            TRANSFER => Transaction::transfer_id.is_not_null(),
+            kind => Transaction::kind.eq(kind) & Transaction::transfer_id.is_null(),
+        }))
         .filter(search.from.as_deref().map(|from| Transaction::date.ge(from)))
         .filter(search.to.as_deref().map(|to| Transaction::date.le(to)))
         .filter(text)

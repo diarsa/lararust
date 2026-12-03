@@ -53,9 +53,11 @@ pub async fn create_tables() -> laravel::Result<()> {
             category VARCHAR(100) NOT NULL,
             note VARCHAR(255) NULL,
             amount BIGINT NOT NULL,
+            transfer_id BIGINT NULL,
             created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             KEY transactions_user_cashbook_date_index (user_id, cashbook_id, date),
             KEY transactions_user_date_index (user_id, date),
+            KEY transactions_transfer_id_index (transfer_id),
             KEY transactions_cashbook_id_foreign (cashbook_id),
             CONSTRAINT transactions_type_check CHECK (type IN ('income', 'expense')),
             CONSTRAINT transactions_amount_check CHECK (amount > 0),
@@ -68,7 +70,59 @@ pub async fn create_tables() -> laravel::Result<()> {
     .statement()
     .await?;
 
+    // Transfer antar kas. Kedua transaksinya menunjuk ke sini lewat `transactions.transfer_id`;
+    // aplikasi menghapus kedua sisi bersama transfernya dalam satu transaksi database.
+    db::query!(
+        "CREATE TABLE IF NOT EXISTS transfers (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            user_id BIGINT NOT NULL,
+            from_cashbook_id BIGINT NOT NULL,
+            to_cashbook_id BIGINT NOT NULL,
+            date CHAR(10) NOT NULL,
+            amount BIGINT NOT NULL,
+            note VARCHAR(255) NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY transfers_user_date_index (user_id, date),
+            CONSTRAINT transfers_amount_check CHECK (amount > 0),
+            CONSTRAINT transfers_user_id_foreign FOREIGN KEY (user_id)
+                REFERENCES users (id) ON DELETE CASCADE,
+            CONSTRAINT transfers_from_cashbook_id_foreign FOREIGN KEY (from_cashbook_id)
+                REFERENCES cashbooks (id) ON DELETE CASCADE,
+            CONSTRAINT transfers_to_cashbook_id_foreign FOREIGN KEY (to_cashbook_id)
+                REFERENCES cashbooks (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    )
+    .statement()
+    .await?;
+
     ensure_user_date_index().await?;
+    ensure_transfer_id_column().await?;
+
+    Ok(())
+}
+
+/// Kolom `transactions.transfer_id` untuk tabel yang dibuat sebelum fitur transfer ada.
+/// Kolom NULL di akhir tabel ditambahkan instan oleh MySQL 8; indeksnya butuh beberapa detik
+/// pada tabel besar. Tanpa foreign key, supaya tidak perlu menyalin ulang tabel yang besar.
+async fn ensure_transfer_id_column() -> laravel::Result<()> {
+    let exists: Option<i64> = db::query!(
+        "SELECT COUNT(*) FROM information_schema.columns
+        WHERE table_schema = DATABASE()
+            AND table_name = 'transactions'
+            AND column_name = 'transfer_id'"
+    )
+    .scalar()
+    .await?;
+
+    if exists.unwrap_or(0) == 0 {
+        db::query!(
+            "ALTER TABLE transactions
+                ADD COLUMN transfer_id BIGINT NULL AFTER amount,
+                ADD INDEX transactions_transfer_id_index (transfer_id)"
+        )
+        .statement()
+        .await?;
+    }
 
     Ok(())
 }
